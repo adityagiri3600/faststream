@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from faststream.__about__ import SERVICE_NAME
 from faststream._internal.configs import BrokerConfig
+from faststream._internal.logger.params_storage import DefaultLoggerStorage
 from faststream.confluent.helpers import (
     AdminService,
     AsyncConfluentConsumer,
@@ -57,12 +58,18 @@ class KafkaBrokerConfig(BrokerConfig):
         )
 
     async def connect(self) -> "None":
+        # Manual/empty logger storages don't need subscriber context,
+        # so we can initialize the logger before native Confluent clients
+        # are created and consume it.
+        if not isinstance(self.logger.params_storage, DefaultLoggerStorage):
+            self.logger._setup(self.fd_config.context)
+
         native_producer = AsyncConfluentProducer(
             config=self.connection_config,
             logger=self.logger,
         )
         self.producer.connect(native_producer, serializer=self.fd_config._serializer)
-        await self.admin.connect(self.connection_config)
+        await self.admin.connect(self.connection_config, logger=self.logger)
 
     async def disconnect(self) -> "None":
         await self.producer.disconnect()
